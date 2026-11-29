@@ -2,6 +2,7 @@ name: box-mirror
 on:
   schedule:
     - cron: '0 16 * * *'
+    - cron: '35 16 * * *'
   workflow_dispatch:
     inputs:
       only:
@@ -18,7 +19,40 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
+      - name: guard (schedule only)
+        id: guard
+        if: github.event_name == 'schedule'
+        env:
+          SB_SVC: ${{ secrets.SB_SVC }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, datetime
+          SB = 'https://ajdbmajqdrhdodsemkwm.supabase.co'
+          svc = os.environ.get('SB_SVC', '')
+          skip = 0
+          try:
+              req = urllib.request.Request(SB + '/rest/v1/tb_cache?k=eq.boxpipe%3Amirror%3Astatus&select=v',
+                                           headers={'apikey': svc, 'Authorization': 'Bearer ' + svc})
+              rows = json.loads(urllib.request.urlopen(req, timeout=30).read())
+              v = rows[0]['v'] if rows else {}
+              st = v.get('state'); f = v.get('finishedAt') or ''
+              if st == 'done' and f:
+                  dt = datetime.datetime.fromisoformat(f.replace('Z', '+00:00'))
+                  if dt.tzinfo is None:
+                      dt = dt.replace(tzinfo=datetime.timezone.utc)
+                  age = (datetime.datetime.now(datetime.timezone.utc) - dt).total_seconds()
+                  if age < 18 * 3600:
+                      skip = 1
+                  print('guard: lastDone age_min=%.0f skip=%d' % (age / 60.0, skip))
+              else:
+                  print('guard: state=%s no finishedAt; run' % st)
+          except Exception as e:
+              print('guard: error', str(e)[:80])
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as fh:
+              fh.write('skip=%d\n' % skip)
+          PY
       - name: Run box mirror
+        if: github.event_name != 'schedule' || steps.guard.outputs.skip != '1'
         env:
           SB_SVC: ${{ secrets.SB_SVC }}
           TB_ADMIN_TOKEN: ${{ secrets.TB_ADMIN_TOKEN }}
