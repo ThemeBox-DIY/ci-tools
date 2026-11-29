@@ -9,6 +9,10 @@ on:
         description: 'only accounts (comma separated, empty=all)'
         required: false
         default: ''
+      via:
+        description: 'trigger source marker (cron = from external scheduler)'
+        required: false
+        default: ''
 concurrency:
   group: box-mirror
   cancel-in-progress: false
@@ -21,7 +25,7 @@ jobs:
     steps:
       - name: guard (schedule only)
         id: guard
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' || github.event.inputs.via == 'cron'
         env:
           SB_SVC: ${{ secrets.SB_SVC }}
         run: |
@@ -29,6 +33,7 @@ jobs:
           import os, json, urllib.request, datetime
           SB = 'https://ajdbmajqdrhdodsemkwm.supabase.co'
           svc = os.environ.get('SB_SVC', '')
+          BJ = datetime.timezone(datetime.timedelta(hours=8))
           skip = 0
           try:
               req = urllib.request.Request(SB + '/rest/v1/tb_cache?k=eq.boxpipe%3Amirror%3Astatus&select=v',
@@ -36,14 +41,15 @@ jobs:
               rows = json.loads(urllib.request.urlopen(req, timeout=30).read())
               v = rows[0]['v'] if rows else {}
               st = v.get('state'); f = v.get('finishedAt') or ''
+              now_bj = datetime.datetime.now(datetime.timezone.utc).astimezone(BJ).strftime('%Y-%m-%d')
               if st == 'done' and f:
                   dt = datetime.datetime.fromisoformat(f.replace('Z', '+00:00'))
                   if dt.tzinfo is None:
                       dt = dt.replace(tzinfo=datetime.timezone.utc)
-                  age = (datetime.datetime.now(datetime.timezone.utc) - dt).total_seconds()
-                  if age < 18 * 3600:
+                  fb = dt.astimezone(BJ).strftime('%Y-%m-%d')
+                  if fb == now_bj:
                       skip = 1
-                  print('guard: lastDone age_min=%.0f skip=%d' % (age / 60.0, skip))
+                  print('guard: lastDone_bj=%s now_bj=%s skip=%d' % (fb, now_bj, skip))
               else:
                   print('guard: state=%s no finishedAt; run' % st)
           except Exception as e:
