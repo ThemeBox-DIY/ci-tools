@@ -58,7 +58,7 @@ jobs:
               fh.write('skip=%d\n' % skip)
           PY
       - name: Run box mirror
-        if: github.event_name != 'schedule' || steps.guard.outputs.skip != '1'
+        if: steps.guard.outputs.skip != '1'
         env:
           SB_SVC: ${{ secrets.SB_SVC }}
           TB_ADMIN_TOKEN: ${{ secrets.TB_ADMIN_TOKEN }}
