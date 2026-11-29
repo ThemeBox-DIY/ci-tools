@@ -1,0 +1,41 @@
+name: box-mirror
+on:
+  schedule:
+    - cron: '0 16 * * *'
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'only accounts (comma separated, empty=all)'
+        required: false
+        default: ''
+concurrency:
+  group: box-mirror
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: Run box mirror
+        env:
+          SB_SVC: ${{ secrets.SB_SVC }}
+          TB_ADMIN_TOKEN: ${{ secrets.TB_ADMIN_TOKEN }}
+          GH_TOKEN: ${{ secrets.PACKS_PAT }}
+          ONLY: ${{ github.event.inputs.only }}
+        run: |
+          set -euo pipefail
+          mkdir -p bm && cd bm
+          SB="https://ajdbmajqdrhdodsemkwm.supabase.co"
+          curl -sf "$SB/rest/v1/tb_cache?k=eq.boxpipe%3Aassets%3Amirror%3Av1&select=v" \
+            -H "apikey: $SB_SVC" -H "Authorization: Bearer $SB_SVC" -o assets.json
+          python3 <<'PY'
+          import json, base64
+          rows = json.load(open('assets.json'))
+          assert rows and rows[0]['v'].get('files'), 'mirror assets missing'
+          for name, b64 in rows[0]['v']['files'].items():
+              open(name, 'wb').write(base64.b64decode(b64))
+              print('wrote', name)
+          PY
+          node mirror_bundle.js
