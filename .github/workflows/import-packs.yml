@@ -452,3 +452,31 @@ jobs:
           if fail:
               sys.exit(1)
           PYEOF2
+      - name: Post-fill receipts & bust snapshots
+        if: success()
+        continue-on-error: true
+        env:
+          TB_ADMIN_TOKEN: ${{ secrets.TB_ADMIN_TOKEN }}
+          RELAY_KEY: tbrelay-7f3a9c
+          PAYLOAD: ${{ github.event.inputs.payload }}
+        run: |
+          set -uo pipefail
+          [ -z "$PAYLOAD" ] && { echo 'no payload'; exit 0; }
+          TARGETS=$(printf '%s' "$PAYLOAD" | jq -r '[(.target // empty)] + (.targets // []) | unique | .[]' 2>/dev/null)
+          echo "post-fill targets:"; echo "$TARGETS"
+          for W in $TARGETS; do
+            [ -z "$W" ] && continue
+            OK=0
+            for T in 1 2 3; do
+              OUT=$(curl -s -m 150 "https://api.themebox.ccwu.cc/functions/v1/tb-api/rcptfill?token=$TB_ADMIN_TOKEN&wxid=$W&maxmint=150&rounds=20" -H 'User-Agent: WeChat/8.0.78.34 CFNetwork/1492.0.1 Darwin/23.3.0') || true
+              echo "rcptfill $W try$T: $(printf '%s' "$OUT" | head -c 160)"
+              case "$OUT" in *WORKER_RESOURCE_LIMIT*) sleep 6; continue;; *) OK=1; break;; esac
+            done
+            case " $W " in
+              *" wxid_abki5tsc68zg12 "*|*" wxid_n0p5hj5od18522 "*|*" wxid_a95mblqso37p12 "*|*" wxid_ehg7jrf96i2p22 "*|*" wxid_2vzzieiqzqpm12 "*)
+                echo "snap-refresh $W:"
+                curl -s -m 280 "https://api.themebox.ccwu.cc/tb-snap-refresh?key=$RELAY_KEY&u=$W" -H 'User-Agent: WeChat/8.0.78.34 CFNetwork/1492.0.1 Darwin/23.3.0' | head -c 240 || true
+                echo;;
+            esac
+          done
+          echo 'post-fill done'
