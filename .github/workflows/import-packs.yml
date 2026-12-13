@@ -327,14 +327,37 @@ jobs:
                       time.sleep(2)
               return ''
 
+          def _sb_peers():
+              try:
+                  _code, _body = curl_json('GET', SB + '/rest/v1/tb_cache?k=eq.sb%3Apeers&select=v', None,
+                          {'apikey': SVC, 'Authorization': 'Bearer ' + SVC})
+                  _rows = json.loads(_body)
+                  _v = _rows[0]['v'] if _rows else []
+                  return _v if isinstance(_v, list) else []
+              except Exception:
+                  return []
+          _PEERS = _sb_peers()
+
           def patch_row(pid, kind, cover_url, icon_url):
               if kind == 'bubble':
-                  url = SB + '/rest/v1/tb_bubbles?bubble_id=eq.' + pid
+                  _path = 'tb_bubbles?bubble_id=eq.' + pid
               else:
-                  url = SB + '/rest/v1/tb_themes?theme_id=eq.' + pid
-              code, body = curl_json('PATCH', url, {'cover_url': cover_url, 'icon_url': icon_url},
+                  _path = 'tb_themes?theme_id=eq.' + pid
+              code, body = curl_json('PATCH', SB + '/rest/v1/' + _path, {'cover_url': cover_url, 'icon_url': icon_url},
                       {'apikey': SVC, 'Authorization': 'Bearer ' + SVC, 'Prefer': 'return=representation'})
-              return (code in ('200', '204') and body.strip() not in ('', '[]')), code, body[:150]
+              _okp = (code in ('200', '204') and body.strip() not in ('', '[]'))
+              if _okp:
+                  for _p in _PEERS:
+                      try:
+                          _u = str(_p.get('u') or '')
+                          _k2 = str(_p.get('k') or '')
+                          if not _u or not _k2 or SB in _u:
+                              continue
+                          curl_json('PATCH', _u + '/rest/v1/' + _path, {'cover_url': cover_url, 'icon_url': icon_url},
+                                  {'apikey': _k2, 'Authorization': 'Bearer ' + _k2, 'Prefer': 'return=minimal'})
+                      except Exception:
+                          pass
+              return _okp, code, body[:150]
 
           def add_grant(wxid, pid):
               url = SB + '/rest/v1/tb_grants?on_conflict=wxid,theme_id'
