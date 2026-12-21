@@ -502,4 +502,7 @@ jobs:
                 echo;;
             esac
           done
+          echo 'pool rebuild:'
+          curl -s -m 200 -X POST "https://tb-api-gw01-prd.themebox.ccwu.cc/tglot/rebuild?key=$RELAY_KEY" | head -c 200 || true
+          echo
           echo 'post-fill done'
