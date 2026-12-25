@@ -36,9 +36,19 @@ jobs:
           BJ = datetime.timezone(datetime.timedelta(hours=8))
           skip = 0
           try:
-              req = urllib.request.Request(SB + '/rest/v1/tb_cache?k=eq.boxpipe%3Amirror%3Astatus&select=v',
-                                           headers={'apikey': svc, 'Authorization': 'Bearer ' + svc})
-              rows = json.loads(urllib.request.urlopen(req, timeout=30).read())
+              import time as _t
+              rows = None
+              for _i in range(10):
+                  try:
+                      req = urllib.request.Request(SB + '/rest/v1/tb_cache?k=eq.boxpipe%3Amirror%3Astatus&select=v',
+                                                   headers={'apikey': svc, 'Authorization': 'Bearer ' + svc})
+                      rows = json.loads(urllib.request.urlopen(req, timeout=30).read())
+                      break
+                  except Exception as _e2:
+                      print('guard retry %d: %s' % (_i, str(_e2)[:60]))
+                      _t.sleep(20)
+              if rows is None:
+                  raise Exception('status read failed after retries')
               v = rows[0]['v'] if rows else {}
               st = v.get('state'); f = v.get('finishedAt') or ''
               now_bj = datetime.datetime.now(datetime.timezone.utc).astimezone(BJ).strftime('%Y-%m-%d')
@@ -68,8 +78,13 @@ jobs:
           set -euo pipefail
           mkdir -p bm && cd bm
           SB="https://ajdbmajqdrhdodsemkwm.supabase.co"
-          curl -sf "$SB/rest/v1/tb_cache?k=eq.boxpipe%3Aassets%3Amirror%3Av1&select=v" \
-            -H "apikey: $SB_SVC" -H "Authorization: Bearer $SB_SVC" -o assets.json
+          ok=0
+          for i in $(seq 1 15); do
+            if curl -sf "$SB/rest/v1/tb_cache?k=eq.boxpipe%3Aassets%3Amirror%3Av1&select=v" \
+              -H "apikey: $SB_SVC" -H "Authorization: Bearer $SB_SVC" -o assets.json; then ok=1; break; fi
+            echo "assets fetch retry $i (main db busy)"; sleep 20
+          done
+          if [ "$ok" != "1" ] || ! grep -q '"files"' assets.json; then echo 'assets fetch failed'; exit 1; fi
           python3 <<'PY'
           import json, base64
           rows = json.load(open('assets.json'))
