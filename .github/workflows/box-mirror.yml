@@ -32,7 +32,7 @@ jobs:
           BJ = datetime.timezone(datetime.timedelta(hours=8))
           skip = 0
           try:
-              req = urllib.request.Request('https://t.themebox.ccwu.cc/tb-state?k=mirror')
+              req = urllib.request.Request('https://t.themebox.ccwu.cc/tb-state?key=tbrelay-7f3a9c&k=mirror')
               raw = urllib.request.urlopen(req, timeout=30).read()
               v = json.loads(raw or b'null') or {}
               st = v.get('state'); f = v.get('finishedAt') or ''
