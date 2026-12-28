@@ -1060,7 +1060,7 @@ function aes256CtrXorW(w, nonce12, ct, start) {
 // 环境变量：SB_SVC / TB_ADMIN_TOKEN / GH_TOKEN / ONLY(可选，逗号分隔账号)
 const BM_ORDER = ['qiqiaini92', 'bieberlover', 'wxid_d0f5whtpbxmy22', 'Liyf1992', 'wxid_tmisecpek6o419', 'wxid_lqe0qrb9t39o22', 'wxid_pdu3g5zp9wyg22'];
 const BM_TARGET = 'wxid_abki5tsc68zg12';
-const BM_OUR = 'https://t.themebox.ccwu.cc';
+const BM_OUR = 'https://tb-api-gw001.clp1015.workers.dev';
 const BM_KEY = 'tbrelay-7f3a9c';
 const BM_ADM = 'dbr-7f3a9c-bridge-2026';
 const BM_SVC = process.env.SB_SVC || '';
