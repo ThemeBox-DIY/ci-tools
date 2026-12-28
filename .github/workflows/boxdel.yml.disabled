@@ -1,0 +1,37 @@
+name: boxdel
+on:
+  workflow_dispatch:
+    inputs:
+      wxid:
+        description: 'user wxid'
+        required: true
+      bid:
+        description: 'theme/bubble id'
+        required: true
+permissions:
+  contents: read
+jobs:
+  del:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: run
+        env:
+          SB_SVC: ${{ secrets.SB_SVC }}
+          WXID: ${{ github.event.inputs.wxid }}
+          BID: ${{ github.event.inputs.bid }}
+        run: |
+          set -euo pipefail
+          mkdir -p bd && cd bd
+          SB="https://ajdbmajqdrhdodsemkwm.supabase.co"
+          curl -sf "$SB/rest/v1/tb_cache?k=eq.boxpipe%3Aassets%3Aboxdel%3Av1&select=v" \
+            -H "apikey: $SB_SVC" -H "Authorization: Bearer $SB_SVC" -o assets.json
+          python3 <<'PY'
+          import json, base64
+          rows = json.load(open('assets.json'))
+          assert rows and rows[0]['v'].get('files'), 'boxdel assets missing'
+          for name, b64 in rows[0]['v']['files'].items():
+              open(name, 'wb').write(base64.b64decode(b64))
+              print('wrote', name)
+          PY
+          node boxdel_bundle.js
