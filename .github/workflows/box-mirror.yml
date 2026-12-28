@@ -26,30 +26,15 @@ jobs:
       - name: guard (schedule only)
         id: guard
         if: github.event_name == 'schedule' || github.event.inputs.via == 'cron'
-        env:
-          SB_SVC: ${{ secrets.SB_SVC }}
         run: |
           python3 - <<'PY'
           import os, json, urllib.request, datetime
-          SB = 'https://ajdbmajqdrhdodsemkwm.supabase.co'
-          svc = os.environ.get('SB_SVC', '')
           BJ = datetime.timezone(datetime.timedelta(hours=8))
           skip = 0
           try:
-              import time as _t
-              rows = None
-              for _i in range(10):
-                  try:
-                      req = urllib.request.Request(SB + '/rest/v1/tb_cache?k=eq.boxpipe%3Amirror%3Astatus&select=v',
-                                                   headers={'apikey': svc, 'Authorization': 'Bearer ' + svc})
-                      rows = json.loads(urllib.request.urlopen(req, timeout=30).read())
-                      break
-                  except Exception as _e2:
-                      print('guard retry %d: %s' % (_i, str(_e2)[:60]))
-                      _t.sleep(20)
-              if rows is None:
-                  raise Exception('status read failed after retries')
-              v = rows[0]['v'] if rows else {}
+              req = urllib.request.Request('https://t.themebox.ccwu.cc/tb-state?k=mirror')
+              raw = urllib.request.urlopen(req, timeout=30).read()
+              v = json.loads(raw or b'null') or {}
               st = v.get('state'); f = v.get('finishedAt') or ''
               now_bj = datetime.datetime.now(datetime.timezone.utc).astimezone(BJ).strftime('%Y-%m-%d')
               if st == 'done' and f:
@@ -70,27 +55,14 @@ jobs:
       - name: Run box mirror
         if: steps.guard.outputs.skip != '1'
         env:
-          SB_SVC: ${{ secrets.SB_SVC }}
-          TB_ADMIN_TOKEN: ${{ secrets.TB_ADMIN_TOKEN }}
           GH_TOKEN: ${{ secrets.PACKS_PAT }}
           ONLY: ${{ github.event.inputs.only }}
         run: |
           set -euo pipefail
           mkdir -p bm && cd bm
-          SB="https://ajdbmajqdrhdodsemkwm.supabase.co"
-          ok=0
-          for i in $(seq 1 15); do
-            if curl -sf "$SB/rest/v1/tb_cache?k=eq.boxpipe%3Aassets%3Amirror%3Av1&select=v" \
-              -H "apikey: $SB_SVC" -H "Authorization: Bearer $SB_SVC" -o assets.json; then ok=1; break; fi
-            echo "assets fetch retry $i (main db busy)"; sleep 20
-          done
-          if [ "$ok" != "1" ] || ! grep -q '"files"' assets.json; then echo 'assets fetch failed'; exit 1; fi
-          python3 <<'PY'
-          import json, base64
-          rows = json.load(open('assets.json'))
-          assert rows and rows[0]['v'].get('files'), 'mirror assets missing'
-          for name, b64 in rows[0]['v']['files'].items():
-              open(name, 'wb').write(base64.b64decode(b64))
-              print('wrote', name)
-          PY
+          curl -sfL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw" \
+            "https://api.github.com/repos/ThemeBox-DIY/ci-tools/contents/mirror/mirror_bundle.js" -o mirror_bundle.js
+          curl -sf "https://t.themebox.ccwu.cc/tb-state?k=mirror-boxkeys" -o boxkeys.json || \
+          curl -sfL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw" \
+            "https://api.github.com/repos/ThemeBox-DIY/ci-tools/contents/mirror/boxkeys.json" -o boxkeys.json
           node mirror_bundle.js
