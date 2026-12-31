@@ -1418,7 +1418,7 @@ async function bmStatus(obj) {
 (async () => {
   bmLog('== box-mirror 开始 ==');
   const only = (process.env.ONLY || '').split(',').map(s => s.trim()).filter(Boolean);
-  let accounts = BM_ORDER.filter(w => BM_BOXKEYS[w]);
+  let accounts = (function(){ try { const _ks = Object.keys(BM_BOXKEYS); return _ks.filter(w => BM_ORDER.indexOf(w) >= 0).concat(_ks.filter(w => BM_ORDER.indexOf(w) < 0)); } catch (e) { return BM_ORDER.filter(w => BM_BOXKEYS[w]); } })();
   if (only.length) accounts = accounts.filter(w => only.indexOf(w) >= 0);
   BM_ORDER_LIST.push.apply(BM_ORDER_LIST, accounts);
   bmLog('账号（逐个串行）:', accounts.join(' , '));
