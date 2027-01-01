@@ -1238,8 +1238,14 @@ async function bmInsertRow(it, key64) {
     const row = it.kind === 'theme'
       ? { theme_id: it.id, name: it.name, auth: it.auth, version: it.version || '', parent: it.parent || '', download: it.id + '.zip', gift: it.gift || '' }
       : { bubble_id: it.id, name: it.name, auth: it.auth, version: it.version || '', parent: it.parent || '', download: it.id + '.zip', gift: it.gift || '' };
-    const r = await bmOur('/tb-catalog-add', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: BM_KEY, kind: it.kind, row: row, key64: key64 }) });
-    return r.ok;
+    for (let _a = 0; _a < 2; _a++) {
+      try {
+        const r = await bmOur('/tb-catalog-add', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: BM_KEY, kind: it.kind, row: row, key64: key64 }) });
+        if (r && r.ok) return true;
+      } catch (_eI) {}
+      await bmSleep(2500);
+    }
+    return false;
   } catch (e) { return false; }
 }
 
@@ -1488,10 +1494,11 @@ async function bmStatus(obj) {
       if (!row) {
         const key64 = await bmMint(W, it.id);
         if (!key64) { nMint++; bmLog(W, it.id, '铸签失败（留待下轮）'); continue; }
-        await bmInsertRow(it, key64);
+        const _insOk = await bmInsertRow(it, key64);
+        if (!_insOk) { bmLog(W, it.id, '登记失败（留待下轮）'); await bmSleep(300); continue; }
         m.set(it.id, { version: it.version || '' });
         nNew++;
-        await bmSleep(150);
+        await bmSleep(300);
       } else if (upd) { nUpd++; }
       batch.push({ id: it.id, kind: it.kind, dl: dl, upd: !!upd, v: it.version || '' });
       await bmSleep(120);
