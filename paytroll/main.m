@@ -651,9 +651,9 @@ static void reportPays(NSArray<NSDictionary *> *pays, NSString *url, NSString *k
     NSMutableArray *ids = [NSMutableArray array];
     for (NSDictionary *p in newItems) [ids addObject:p[@"id"]];
     NSString *url = self.url, *key = self.key;
-    __weak typeof(self) ws = self;
+    dispatch_queue_t q = _q;
     reportPays(newItems, url, key, ^(BOOL ok, NSString *info) {
-        dispatch_async(ws->_q, ^{
+        dispatch_async(q, ^{
             if (ok) {
                 [[PState shared] addSeen:ids];
                 [[PLog shared] line:[NSString stringWithFormat:@"✔ 上报成功: %@", info]];
