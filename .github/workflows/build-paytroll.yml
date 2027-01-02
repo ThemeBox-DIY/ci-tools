@@ -1,40 +1,71 @@
 name: build-paytroll
 on:
-  workflow_dispatch:
-  push:
-    paths:
-      - 'paytroll/**'
-      - '.github/workflows/build-paytroll.yml'
+  workflow_dispatch: {}
+concurrency:
+  group: build-paytroll
+  cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-14
-    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build PayMon IPA
+      - name: deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld git curl xz-utils zip file
+          clang --version | head -2
+          (find /usr/lib/llvm-*/bin -name 'ld64.lld' 2>/dev/null | head -3) || true
+
+      - name: fetch iOS SDK (sparse)
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/paytroll-sdks
+          cd /tmp/paytroll-sdks
+          git sparse-checkout set iPhoneOS16.5.sdk
+          du -sh iPhoneOS16.5.sdk || true
+
+      - name: toolchain smoke
         working-directory: paytroll
         run: |
-          set -euo pipefail
-          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          echo "SDK=$SDK"
+          SDK=/tmp/paytroll-sdks/iPhoneOS16.5.sdk
+          printf 'int main(){return 0;}\n' > /tmp/t.c
+          clang -target arm64-apple-ios15.0 -isysroot "$SDK" -c /tmp/t.c -o /tmp/t.o && echo "SMOKE compile OK" || echo "SMOKE compile FAILED"
+          clang -target arm64-apple-ios15.0 -isysroot "$SDK" /tmp/t.c -o /tmp/t.bin && file /tmp/t.bin || echo "SMOKE link failed (continuing)"
+
+      - name: build PayMon
+        working-directory: paytroll
+        run: |
+          set -x
+          SDK=/tmp/paytroll-sdks/iPhoneOS16.5.sdk
           mkdir -p Payload/PayMon.app
-          xcrun -sdk iphoneos swiftc -O \
-            -target arm64-apple-ios15.0 -sdk "$SDK" \
+          LLD64=$(find /usr/lib/llvm-*/bin -name 'ld64.lld' 2>/dev/null | head -1)
+          echo "LLD64=$LLD64"
+          set +e
+          clang -target arm64-apple-ios15.0 -isysroot "$SDK" -fobjc-arc -O2 \
+            ${LLD64:+-fuse-ld=$LLD64} \
+            -Wl,-platform_version,-ios,-15.0,-16.5 \
             -framework UIKit -framework Foundation -framework AVFoundation \
-            -o Payload/PayMon.app/PayMon main.swift
-          cp Info.plist Payload/PayMon.app/Info.plist
-          for f in Icon60@2x.png Icon60@3x.png; do
-            if [ -f "$f" ]; then cp "$f" Payload/PayMon.app/; fi
-          done
-          # 双保险签名：先 codesign 后 ldid（TrollStore 读取 ldid 风格 entitlements）
-          codesign -f -s - --entitlements PayMon.entitlements Payload/PayMon.app/PayMon || true
-          curl -sfL -o ldid "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_arm64" || true
-          if [ -s ldid ]; then
-            chmod +x ldid
-            ./ldid -SPayMon.entitlements Payload/PayMon.app/PayMon || true
-            echo "ldid applied"
+            -o Payload/PayMon.app/PayMon main.m
+          RC=$?
+          if [ $RC -ne 0 ]; then
+            echo "attempt1 failed rc=$RC, trying fallback"
+            clang -target arm64-apple-ios15.0 -isysroot "$SDK" -fobjc-arc -O2 \
+              -framework UIKit -framework Foundation -framework AVFoundation \
+              -o Payload/PayMon.app/PayMon main.m
+            RC=$?
           fi
+          set -e
+          echo "compile rc=$RC"
+          ls -la Payload/PayMon.app/ || true
+          test -f Payload/PayMon.app/PayMon
+          file Payload/PayMon.app/PayMon
+          cp Info.plist Payload/PayMon.app/
+          cp Icon60@2x.png Payload/PayMon.app/ 2>/dev/null || true
+          cp Icon60@3x.png Payload/PayMon.app/ 2>/dev/null || true
+          curl -fL -o ldid "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64"
+          chmod +x ldid
+          ./ldid -SPayMon.entitlements Payload/PayMon.app/PayMon && echo "ldid OK"
           cd Payload
           zip -qry ../PayMon.ipa PayMon.app
           ls -la ../PayMon.ipa
