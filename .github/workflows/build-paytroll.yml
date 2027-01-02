@@ -44,12 +44,21 @@ jobs:
           set +e
           clang -target arm64-apple-ios15.0 -isysroot "$SDK" -fobjc-arc -O2 \
             ${LLD64:+-fuse-ld=$LLD64} \
-            -Wl,-platform_version,-ios,-15.0,-16.5 \
+            -Wl,-platform_version,ios,15.0,16.5 \
             -framework UIKit -framework Foundation -framework AVFoundation \
             -o Payload/PayMon.app/PayMon main.m
           RC=$?
           if [ $RC -ne 0 ]; then
-            echo "attempt1 failed rc=$RC, trying fallback"
+            echo "attempt1 failed rc=$RC, trying fallback2"
+            clang -target arm64-apple-ios15.0 -isysroot "$SDK" -fobjc-arc -O2 \
+              ${LLD64:+-fuse-ld=$LLD64} \
+              -Wl,-platform_version -Wl,ios -Wl,15.0 -Wl,16.5 \
+              -framework UIKit -framework Foundation -framework AVFoundation \
+              -o Payload/PayMon.app/PayMon main.m
+            RC=$?
+          fi
+          if [ $RC -ne 0 ]; then
+            echo "attempt2 failed rc=$RC, trying fallback3"
             clang -target arm64-apple-ios15.0 -isysroot "$SDK" -fobjc-arc -O2 \
               -framework UIKit -framework Foundation -framework AVFoundation \
               -o Payload/PayMon.app/PayMon main.m
