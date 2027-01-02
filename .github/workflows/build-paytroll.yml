@@ -1,0 +1,46 @@
+name: build-paytroll
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'paytroll/**'
+      - '.github/workflows/build-paytroll.yml'
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build PayMon IPA
+        working-directory: paytroll
+        run: |
+          set -euo pipefail
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          echo "SDK=$SDK"
+          mkdir -p Payload/PayMon.app
+          xcrun -sdk iphoneos swiftc -O \
+            -target arm64-apple-ios15.0 -sdk "$SDK" \
+            -framework UIKit -framework Foundation -framework AVFoundation \
+            -o Payload/PayMon.app/PayMon main.swift
+          cp Info.plist Payload/PayMon.app/Info.plist
+          for f in Icon60@2x.png Icon60@3x.png; do
+            if [ -f "$f" ]; then cp "$f" Payload/PayMon.app/; fi
+          done
+          # 双保险签名：先 codesign 后 ldid（TrollStore 读取 ldid 风格 entitlements）
+          codesign -f -s - --entitlements PayMon.entitlements Payload/PayMon.app/PayMon || true
+          curl -sfL -o ldid "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_arm64" || true
+          if [ -s ldid ]; then
+            chmod +x ldid
+            ./ldid -SPayMon.entitlements Payload/PayMon.app/PayMon || true
+            echo "ldid applied"
+          fi
+          cd Payload
+          zip -qry ../PayMon.ipa PayMon.app
+          ls -la ../PayMon.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: PayMonIPA
+          path: paytroll/PayMon.ipa
