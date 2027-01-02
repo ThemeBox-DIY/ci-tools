@@ -75,9 +75,9 @@ jobs:
           curl -fL -o ldid "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64"
           chmod +x ldid
           ./ldid -SPayMon.entitlements Payload/PayMon.app/PayMon && echo "ldid OK"
-          cd Payload
-          zip -qry ../PayMon.ipa PayMon.app
-          ls -la ../PayMon.ipa
+          zip -qry PayMon.ipa Payload
+          ls -la PayMon.ipa
+          unzip -l PayMon.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
