@@ -1,0 +1,60 @@
+name: build-wxpaymon
+on:
+  workflow_dispatch: {}
+concurrency:
+  group: build-wxpaymon
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: deps + fetch iOS SDK
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld git curl xz-utils zip file
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/wxpm-sdks
+          cd /tmp/wxpm-sdks
+          git sparse-checkout set iPhoneOS16.5.sdk
+          du -sh iPhoneOS16.5.sdk || true
+
+      - name: build WXPayMon.dylib
+        working-directory: wxpaymon
+        run: |
+          set -x
+          SDK=/tmp/wxpm-sdks/iPhoneOS16.5.sdk
+          LLD64=$(find /usr/lib/llvm-*/bin -name 'ld64.lld' 2>/dev/null | head -1)
+          echo "LLD64=$LLD64"
+          set +e
+          clang -dynamiclib -target arm64-apple-ios15.0 -isysroot "$SDK" -fobjc-arc -O2 \
+            ${LLD64:+-fuse-ld=$LLD64} \
+            -Wl,-platform_version,ios,15.0,16.5 \
+            -framework Foundation -framework UIKit -framework UserNotifications \
+            -o WXPayMon.dylib WXPayMon.m
+          RC=$?
+          if [ $RC -ne 0 ]; then
+            echo "attempt1 failed rc=$RC, fallback"
+            clang -dynamiclib -target arm64-apple-ios15.0 -isysroot "$SDK" -fobjc-arc -O2 \
+              -framework Foundation -framework UIKit -framework UserNotifications \
+              -o WXPayMon.dylib WXPayMon.m
+            RC=$?
+          fi
+          set -e
+          echo "rc=$RC"
+          test -f WXPayMon.dylib
+          file WXPayMon.dylib
+          curl -fL -o ldid "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64"
+          chmod +x ldid
+          ./ldid -S WXPayMon.dylib && echo "ldid OK"
+          zip -qry WXPayMon-dylib.zip WXPayMon.dylib
+          ls -la
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: WXPayMon
+          path: |
+            wxpaymon/WXPayMon.dylib
+            wxpaymon/WXPayMon-dylib.zip
